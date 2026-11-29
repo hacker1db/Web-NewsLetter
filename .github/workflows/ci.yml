@@ -39,5 +39,5 @@ jobs:
       - name: Smoke test built app
         run: |
           pnpm preview --port 4173 --strictPort &
-          for i in $(seq 1 60); do curl -sf -o /dev/null http://localhost:4173/api/health && break; sleep 1; done
+          for _ in $(seq 1 60); do curl -sf -o /dev/null http://localhost:4173/api/health && break; sleep 1; done
           pnpm smoke http://localhost:4173
