@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "db:migrate": "node scripts/migrate.mjs",
-    "test": "svelte-kit sync && vitest run --config vitest.config.ts"
+    "test": "svelte-kit sync && vitest run --config vitest.config.ts",
+    "smoke": "node scripts/smoke.mjs"
   },
   "devDependencies": {
     "@sveltejs/adapter-vercel": "^7.0.5",
