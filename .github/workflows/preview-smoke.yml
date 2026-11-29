@@ -3,6 +3,8 @@ name: Preview smoke
 # Runs read-only HTTP smoke checks against each successful Vercel deployment
 # (PR previews and the persistent development environment). Production is skipped:
 # this workflow never touches production. No login, no subscribe, no email.
+# No secrets: deployment_status runs the workflow file from the deployed commit, so
+# code under review could rewrite this file and read any secret passed here.
 on:
   deployment_status:
 
@@ -31,8 +33,6 @@ jobs:
 
       - name: Smoke test deployment
         env:
-          # Existing Vercel "Protection Bypass for Automation" secret, if the owner adds it.
-          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
           TARGET_URL: ${{ github.event.deployment_status.environment_url || github.event.deployment_status.target_url }}
         run: |
           host=$(node -e 'console.log(new URL(process.argv[1]).hostname)' "$TARGET_URL")

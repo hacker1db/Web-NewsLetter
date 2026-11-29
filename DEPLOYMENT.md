@@ -108,9 +108,12 @@ Vercel project, then run `pnpm db:migrate` against the nonproduction database.
 health, unauthenticated `/admin` redirecting to login, and `/login/`. Add
 `--require-ready` to fail when an integration is unconfigured. CI runs it
 against the built app, and `.github/workflows/preview-smoke.yml` runs it against
-every successful non-Production Vercel deployment. If Deployment Protection is
-on, add the project's existing Protection Bypass for Automation secret as the
-`VERCEL_AUTOMATION_BYPASS_SECRET` repository secret.
+every successful non-Production Vercel deployment. That workflow uses no
+secrets, because a `deployment_status` run takes its workflow file from the
+deployed commit. While Deployment Protection is on, it reports the protection
+and skips. To smoke test a protected deployment, run it locally with the
+project's existing Protection Bypass for Automation secret in
+`VERCEL_AUTOMATION_BYPASS_SECRET`.
 
 ## Newsletter Domain
 
