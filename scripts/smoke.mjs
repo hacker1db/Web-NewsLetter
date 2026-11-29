@@ -23,6 +23,17 @@ async function get(path) {
 }
 
 const home = await get('/');
+if ((home.headers.get('location') ?? '').startsWith('https://vercel.com/sso-api')) {
+	// Vercel Deployment Protection answered, not the app. Without the bypass secret the app
+	// cannot be checked; report that plainly instead of failing every check.
+	const message = 'Deployment is behind Vercel Deployment Protection; set VERCEL_AUTOMATION_BYPASS_SECRET to smoke test it';
+	if (process.env.VERCEL_AUTOMATION_BYPASS_SECRET) {
+		console.error(`FAIL bypass secret was rejected. ${message}`);
+		process.exit(1);
+	}
+	console.log(process.env.GITHUB_ACTIONS ? `::warning::${message}` : `SKIP ${message}`);
+	process.exit(0);
+}
 check('GET / returns 200', home.status === 200, String(home.status));
 for (const name of ['x-frame-options', 'x-content-type-options', 'referrer-policy', 'content-security-policy']) {
 	check(`GET / sets ${name}`, home.headers.has(name));
