@@ -35,6 +35,10 @@ jobs:
         env:
           TARGET_URL: ${{ github.event.deployment_status.environment_url || github.event.deployment_status.target_url }}
         run: |
+          if [ ! -f scripts/smoke.mjs ]; then
+            echo "::warning::scripts/smoke.mjs is not on the default branch yet; skipping"
+            exit 0
+          fi
           host=$(node -e 'console.log(new URL(process.argv[1]).hostname)' "$TARGET_URL")
           case "$host" in
             web-newsletter-*.vercel.app|dev.newsletter.hacker1db.dev) ;;
