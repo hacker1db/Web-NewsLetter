@@ -1,4 +1,8 @@
-name: Preview smoke
+name: Preview smoke (advisory)
+
+# ADVISORY ONLY. This check may pass by skipping (script not yet on the default branch, or
+# Deployment Protection blocking access). Never make it a required check and never treat
+# it as release readiness; the Release gate workflow is the mandatory, fail-closed check.
 
 # Runs read-only HTTP smoke checks against each successful Vercel deployment
 # (PR previews and the persistent development environment). Production is skipped:
@@ -12,7 +16,7 @@ permissions:
   contents: read
 
 jobs:
-  smoke:
+  preview-smoke-advisory:
     if: >-
       github.event.deployment_status.state == 'success' &&
       github.event.deployment.environment != 'Production'
@@ -36,7 +40,8 @@ jobs:
           TARGET_URL: ${{ github.event.deployment_status.environment_url || github.event.deployment_status.target_url }}
         run: |
           if [ ! -f scripts/smoke.mjs ]; then
-            echo "::warning::scripts/smoke.mjs is not on the default branch yet; skipping"
+            echo "::warning::NOT VERIFIED: scripts/smoke.mjs is not on the default branch yet; skipping"
+            echo "Preview smoke NOT VERIFIED (bootstrap skip)" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           host=$(node -e 'console.log(new URL(process.argv[1]).hostname)' "$TARGET_URL")

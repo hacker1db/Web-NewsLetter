@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Read-only HTTP smoke test. Usage: node scripts/smoke.mjs <base-url> [--require-ready]
+// Read-only HTTP smoke test. Usage: node scripts/smoke.mjs <base-url> [--require-ready] [--strict]
+// --strict: release-gate mode. Deployment Protection blocking access is a failure, never a skip.
 // Sends only GET requests, never logs in, never subscribes. For a protected Vercel preview,
 // set VERCEL_AUTOMATION_BYPASS_SECRET to the project's existing bypass secret.
 const [base, ...flags] = process.argv.slice(2);
@@ -8,6 +9,7 @@ if (!base) {
 	process.exit(2);
 }
 const requireReady = flags.includes('--require-ready');
+const strict = flags.includes('--strict');
 const headers = {};
 if (process.env.VERCEL_AUTOMATION_BYPASS_SECRET) {
 	headers['x-vercel-protection-bypass'] = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
@@ -27,11 +29,15 @@ if ((home.headers.get('location') ?? '').startsWith('https://vercel.com/sso-api'
 	// Vercel Deployment Protection answered, not the app. Without the bypass secret the app
 	// cannot be checked; report that plainly instead of failing every check.
 	const message = 'Deployment is behind Vercel Deployment Protection; set VERCEL_AUTOMATION_BYPASS_SECRET to smoke test it';
+	if (strict) {
+		console.error(`BLOCKED ${message}. A blocked deployment is not verified.`);
+		process.exit(1);
+	}
 	if (process.env.VERCEL_AUTOMATION_BYPASS_SECRET) {
 		console.error(`FAIL bypass secret was rejected. ${message}`);
 		process.exit(1);
 	}
-	console.log(process.env.GITHUB_ACTIONS ? `::warning::${message}` : `SKIP ${message}`);
+	console.log(process.env.GITHUB_ACTIONS ? `::warning::NOT VERIFIED: ${message}` : `SKIP (not verified) ${message}`);
 	process.exit(0);
 }
 check('GET / returns 200', home.status === 200, String(home.status));

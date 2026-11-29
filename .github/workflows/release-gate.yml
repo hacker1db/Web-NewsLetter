@@ -1,0 +1,72 @@
+name: Release gate
+
+# Mandatory, fail-closed release readiness for a nonproduction deployment.
+# Runs only when an operator dispatches it. It never deploys, merges, or touches production.
+#
+# Trust: the job uses the `release-gate` GitHub environment. Configure that environment
+# with "Deployment branches: main only" (and optionally required reviewers) so its secrets
+# are released only to the default branch's copy of this workflow, never to PR code.
+#
+# Fails (BLOCKED) unless every check runs and passes: no skip counts as success.
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: Nonproduction deployment URL to verify (never production)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  release-gate:
+    runs-on: ubuntu-latest
+    environment: release-gate
+    steps:
+      - name: Refuse non-default-branch runs
+        if: github.ref != format('refs/heads/{0}', github.event.repository.default_branch)
+        run: |
+          echo "BLOCKED: release gate must run from the default branch, not $GITHUB_REF"
+          exit 1
+
+      - name: Checkout default branch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - name: Validate target
+        env:
+          TARGET_URL: ${{ inputs.url }}
+        run: |
+          host=$(node -e 'console.log(new URL(process.argv[1]).hostname)' "$TARGET_URL")
+          case "$host" in
+            web-newsletter-*.vercel.app|dev.newsletter.hacker1db.dev) ;;
+            newsletter.hacker1db.dev) echo "BLOCKED: refusing to gate against production"; exit 1 ;;
+            *) echo "BLOCKED: unexpected host $host"; exit 1 ;;
+          esac
+
+      - name: Strict smoke (no skip allowed, all integrations configured)
+        env:
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          TARGET_URL: ${{ inputs.url }}
+        run: node scripts/smoke.mjs "$TARGET_URL" --strict --require-ready
+
+      - name: Auth check with approved test identity
+        env:
+          AUTH_TEST_IDENTITY_APPROVED: ${{ vars.AUTH_TEST_IDENTITY_APPROVED }}
+        run: |
+          # Placeholder until an approved nonproduction test identity exists (see #22).
+          # It cannot pass by default: an unimplemented or unconfigured auth check is BLOCKED.
+          if [ "$AUTH_TEST_IDENTITY_APPROVED" != "true" ]; then
+            echo "BLOCKED: no approved nonproduction auth test identity (issue #22)"
+            exit 1
+          fi
+          echo "BLOCKED: authenticated login check is not implemented yet (issue #22)"
+          exit 1

@@ -115,6 +115,29 @@ and skips. To smoke test a protected deployment, run it locally with the
 project's existing Protection Bypass for Automation secret in
 `VERCEL_AUTOMATION_BYPASS_SECRET`.
 
+### Release gate (mandatory, fail closed)
+
+The advisory preview smoke check can pass by skipping, so it never counts as
+release readiness and must not be a required check. Readiness comes only from
+`.github/workflows/release-gate.yml`, which an operator dispatches from `main`
+with a nonproduction URL. It fails as **BLOCKED** unless all of these pass:
+
+1. It runs from the default branch, against a nonproduction host (production is refused).
+2. `pnpm smoke <url> --strict --require-ready`: Deployment Protection blocking
+   access is a failure, and every integration must be configured.
+3. Authenticated login check with an approved test identity. This is not built
+   yet and always reports BLOCKED until it is (issue #22).
+
+Owner setup the gate needs (not done by this repository):
+
+- A `release-gate` GitHub environment restricted to the `main` branch
+  (optionally with required reviewers), so its secrets reach only trusted code.
+- The existing Vercel Protection Bypass for Automation secret stored as the
+  `VERCEL_AUTOMATION_BYPASS_SECRET` secret of that environment.
+- An approved nonproduction test identity (auth instance user, test-sink
+  email), then `AUTH_TEST_IDENTITY_APPROVED=true` as an environment variable
+  and the authenticated check implemented.
+
 ## Newsletter Domain
 
 Add `newsletter.hacker1db.dev` to the newsletter project's production domains.
