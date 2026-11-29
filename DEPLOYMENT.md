@@ -63,7 +63,54 @@ migration, or redeploy the application.
 4. Verify `newsletter.hacker1db.dev` in Resend. The application sends from `newsletter@newsletter.hacker1db.dev`.
 5. Configure a production Clerk instance and its allowed domain. Use matching production keys and configure any enabled social sign-in providers.
 6. Add the canonical domain to the Vercel project and apply the DNS records Vercel provides. Set `PUBLIC_SITE_URL` to that domain once it resolves.
-7. Use separate database/email/auth configuration for previews if preview deployments need working integrations.
+7. Use separate database/email/auth configuration for previews and development. See [Nonproduction Environments](#nonproduction-environments).
+
+## Nonproduction Environments
+
+PR previews and a persistent development environment must never use production
+data, email, or auth. Every Vercel environment variable is currently scoped to
+Production only, so previews build but have no working integrations.
+
+### Safety built into the code
+
+- Only `VERCEL_ENV=production` is production. Previews, development, and local
+  runs are nonproduction, including when `VERCEL_ENV` is missing.
+- Nonproduction email goes only to test-sink domains (default `resend.dev`,
+  for example `delivered@resend.dev`). Set `NONPRODUCTION_EMAIL_DOMAINS` to a
+  comma-separated list to use another sink. Other recipients are refused for
+  confirmation mail and skipped (counted as failed) for newsletter sends.
+- `GET /api/health` is read-only. It reports the environment, commit, and
+  whether each integration is configured, as booleans only.
+
+### Owner setup (not done by this repository)
+
+Scope each value to **Preview** and **Development** only, never reusing a
+Production value:
+
+| Variable | Nonproduction source |
+| --- | --- |
+| `DATABASE_URL` | A Neon branch or separate database used only for nonproduction |
+| `SUBSCRIBER_TOKEN_SECRET` | A new random value, different from production |
+| `RESEND_API_KEY` | A separate Resend key (sending is limited to test sinks in code) |
+| `CLERK_SECRET_KEY`, `VITE_CLERK_PUBLISHABLE_KEY` | A Clerk development instance (changes if PR #12 moves auth to WorkOS) |
+| `ADMIN_SESSION_SECRET` | A new random value |
+| `ADMIN_USER_IDS` | The test identity's user ID in the development auth instance |
+| `CLERK_AUTHORIZED_PARTIES`, `PUBLIC_SITE_URL` | The persistent nonproduction domain |
+| `PUBLIC_BLOG_URL` | `https://hacker1db.dev` |
+
+For a persistent development URL, assign a domain such as
+`dev.newsletter.hacker1db.dev` to a branch (for example `develop`) in the
+Vercel project, then run `pnpm db:migrate` against the nonproduction database.
+
+### Smoke checks
+
+`pnpm smoke <url>` runs read-only GET checks: home page and security headers,
+health, unauthenticated `/admin` redirecting to login, and `/login/`. Add
+`--require-ready` to fail when an integration is unconfigured. CI runs it
+against the built app, and `.github/workflows/preview-smoke.yml` runs it against
+every successful non-Production Vercel deployment. If Deployment Protection is
+on, add the project's existing Protection Bypass for Automation secret as the
+`VERCEL_AUTOMATION_BYPASS_SECRET` repository secret.
 
 ## Newsletter Domain
 
