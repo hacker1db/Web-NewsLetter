@@ -45,12 +45,13 @@ jobs:
         env:
           TARGET_URL: ${{ inputs.url }}
         run: |
-          host=$(node -e 'console.log(new URL(process.argv[1]).hostname)' "$TARGET_URL")
-          case "$host" in
-            web-newsletter-*.vercel.app|dev.newsletter.hacker1db.dev) ;;
-            newsletter.hacker1db.dev) echo "BLOCKED: refusing to gate against production"; exit 1 ;;
-            *) echo "BLOCKED: unexpected host $host"; exit 1 ;;
+          case "$TARGET_URL" in
+            *newsletter.hacker1db.dev*) case "$TARGET_URL" in https://dev.newsletter.hacker1db.dev*) ;; *) echo "BLOCKED: refusing production"; exit 1 ;; esac ;;
           esac
+          if ! node scripts/smoke.mjs "$TARGET_URL" --check-target; then
+            echo "BLOCKED: target must be https://web-newsletter-<hash>-zerobitdev.vercel.app or https://dev.newsletter.hacker1db.dev with no port, path or credentials"
+            exit 1
+          fi
 
       - name: Strict smoke (no skip allowed, all integrations configured)
         env:

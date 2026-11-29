@@ -36,3 +36,28 @@ it('strict mode fails closed on a protected deployment', async () => {
 	expect(result.status).toBe(1);
 	expect(result.stderr).toContain('BLOCKED');
 });
+
+it('trusts only https project hosts with no port, path, or credentials', async () => {
+	const { isTrustedTarget } = await import('../scripts/smoke-target.mjs' as string);
+	expect(isTrustedTarget('https://web-newsletter-882wsnoj4-zerobitdev.vercel.app')).toBe(true);
+	expect(isTrustedTarget('https://dev.newsletter.hacker1db.dev/')).toBe(true);
+	for (const bad of [
+		'http://web-newsletter-882wsnoj4-zerobitdev.vercel.app',
+		'https://web-newsletter-x-attacker.vercel.app',
+		'https://web-newsletter-a.b-zerobitdev.vercel.app',
+		'https://web-newsletter-a-zerobitdev.vercel.app.evil.test',
+		'https://u:p@web-newsletter-a-zerobitdev.vercel.app',
+		'https://web-newsletter-a-zerobitdev.vercel.app:8443',
+		'https://web-newsletter-a-zerobitdev.vercel.app/x',
+		'https://newsletter.hacker1db.dev',
+		'not a url'
+	]) expect(isTrustedTarget(bad), bad).toBe(false);
+});
+
+it('refuses to send the bypass secret to an untrusted target', async () => {
+	const result = await new Promise<{ code: number; stderr: string }>((resolve) => {
+		execFile(process.execPath, ['scripts/smoke.mjs', base], { env: { ...process.env, VERCEL_AUTOMATION_BYPASS_SECRET: 'test-only' } }, (e, _o, stderr) => resolve({ code: e ? Number(e.code) : 0, stderr }));
+	});
+	expect(result.code).toBe(1);
+	expect(result.stderr).toContain('untrusted target');
+});

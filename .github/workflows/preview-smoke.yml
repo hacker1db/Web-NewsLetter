@@ -44,9 +44,7 @@ jobs:
             echo "Preview smoke NOT VERIFIED (bootstrap skip)" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          host=$(node -e 'console.log(new URL(process.argv[1]).hostname)' "$TARGET_URL")
-          case "$host" in
-            web-newsletter-*.vercel.app|dev.newsletter.hacker1db.dev) ;;
-            *) echo "Refusing unexpected deployment host: $host"; exit 1 ;;
-          esac
+          if ! node scripts/smoke.mjs "$TARGET_URL" --check-target; then
+            echo "Refusing unexpected deployment target"; exit 1
+          fi
           node scripts/smoke.mjs "$TARGET_URL"

@@ -3,6 +3,8 @@
 // --strict: release-gate mode. Deployment Protection blocking access is a failure, never a skip.
 // Sends only GET requests, never logs in, never subscribes. For a protected Vercel preview,
 // set VERCEL_AUTOMATION_BYPASS_SECRET to the project's existing bypass secret.
+import { isTrustedTarget } from './smoke-target.mjs';
+
 const [base, ...flags] = process.argv.slice(2);
 if (!base) {
 	console.error('usage: node scripts/smoke.mjs <base-url> [--require-ready]');
@@ -10,8 +12,15 @@ if (!base) {
 }
 const requireReady = flags.includes('--require-ready');
 const strict = flags.includes('--strict');
+if (flags.includes('--check-target')) {
+	process.exit(isTrustedTarget(base) ? 0 : 1);
+}
 const headers = {};
 if (process.env.VERCEL_AUTOMATION_BYPASS_SECRET) {
+	if (!isTrustedTarget(base)) {
+		console.error('BLOCKED refusing to send the bypass secret to an untrusted target (https, project host, no port/path)');
+		process.exit(1);
+	}
 	headers['x-vercel-protection-bypass'] = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
 }
 
