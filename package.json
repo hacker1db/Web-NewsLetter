@@ -36,6 +36,7 @@
       "esbuild"
     ],
     "overrides": {
+      "ws": "8.23.0",
       "tar": "8.0.2"
     }
   }
