@@ -26,7 +26,7 @@
     "@clerk/backend": "^3.22.0",
     "@clerk/clerk-js": "^6.3.3",
     "@neondatabase/serverless": "^1.2.0",
-    "resend": "^4.0.0"
+    "resend": "^6.51.2"
   },
   "type": "module",
   "pnpm": {
@@ -37,7 +37,8 @@
     ],
     "overrides": {
       "ws": "8.23.0",
-      "tar": "8.0.2"
+      "tar": "8.0.2",
+      "resend>@react-email/render": "-"
     }
   }
 }
