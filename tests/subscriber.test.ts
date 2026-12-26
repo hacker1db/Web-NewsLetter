@@ -22,6 +22,7 @@ beforeEach(() => {
 	env.DATABASE_URL = 'postgresql://test';
 	env.SUBSCRIBER_TOKEN_SECRET = 'test-only-long-signing-secret';
 	env.RESEND_API_KEY = 'test-only';
+	env.VERCEL_ENV = 'production';
 	send.mockReset();
 	vi.spyOn(console, 'error').mockImplementation(() => {});
 	sql.mockImplementation(async (strings: TemplateStringsArray, ...values: string[]) => {

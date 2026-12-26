@@ -2,6 +2,7 @@ import { Resend } from 'resend';
 import { env } from '$env/dynamic/private';
 import { env as publicEnv } from '$env/dynamic/public';
 import { welcomeEmailHtml } from '$lib/emails/welcome';
+import { isRecipientAllowed } from '$lib/server/environment';
 
 let _resend: Resend | null = null;
 const sender = 'hacker1db newsletter <newsletter@newsletter.hacker1db.dev>';
@@ -24,6 +25,9 @@ export async function sendWelcomeEmail(
 	confirmationToken: string,
 	unsubscribeToken: string
 ): Promise<void> {
+	if (!isRecipientAllowed(email)) {
+		throw new Error('Nonproduction email is restricted to test-sink addresses');
+	}
 	const siteUrl = getSiteUrl();
 	const confirmUrl = `${siteUrl}/confirm/?token=${encodeURIComponent(confirmationToken)}`;
 	const unsubscribeUrl = `${siteUrl}/api/unsubscribe/?token=${encodeURIComponent(unsubscribeToken)}`;
@@ -56,6 +60,11 @@ export async function sendNewsletterEmail(
 		const chunk = subscribers.slice(i, i + chunkSize);
 
 		for (const subscriber of chunk) {
+			if (!isRecipientAllowed(subscriber.email)) {
+				console.error('Nonproduction email skipped a non-test-sink recipient');
+				failed++;
+				continue;
+			}
 			try {
 				const unsubscribeUrl = `${siteUrl}/api/unsubscribe/?token=${encodeURIComponent(subscriber.unsubscribeToken)}`;
 				const { data, error } = await getResend().emails.send({

@@ -1,0 +1,50 @@
+name: Preview smoke (advisory)
+
+# ADVISORY ONLY. This check may pass by skipping (script not yet on the default branch, or
+# Deployment Protection blocking access). Never make it a required check and never treat
+# it as release readiness; the Release gate workflow is the mandatory, fail-closed check.
+
+# Runs read-only HTTP smoke checks against each successful Vercel deployment
+# (PR previews and the persistent development environment). Production is skipped:
+# this workflow never touches production. No login, no subscribe, no email.
+# No secrets: deployment_status runs the workflow file from the deployed commit, so
+# code under review could rewrite this file and read any secret passed here.
+on:
+  deployment_status:
+
+permissions:
+  contents: read
+
+jobs:
+  preview-smoke-advisory:
+    if: >-
+      github.event.deployment_status.state == 'success' &&
+      github.event.deployment.environment != 'Production'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # Run the smoke script from the default branch, never from the deployed commit,
+          # so code under review cannot read the bypass secret.
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - name: Smoke test deployment
+        env:
+          TARGET_URL: ${{ github.event.deployment_status.environment_url || github.event.deployment_status.target_url }}
+        run: |
+          if [ ! -f scripts/smoke.mjs ]; then
+            echo "::warning::NOT VERIFIED: scripts/smoke.mjs is not on the default branch yet; skipping"
+            echo "Preview smoke NOT VERIFIED (bootstrap skip)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if ! node scripts/smoke.mjs "$TARGET_URL" --check-target; then
+            echo "Refusing unexpected deployment target"; exit 1
+          fi
+          node scripts/smoke.mjs "$TARGET_URL"
