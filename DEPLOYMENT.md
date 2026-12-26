@@ -99,3 +99,16 @@ configured by this repository.
 5. Send a test newsletter to your test subscriber and verify the result and unsubscribe link.
 
 Bulk sending currently runs inside one HTTP request. Check provider rate limits and Vercel execution limits before sending to a large subscriber list.
+
+## Dependency Overrides
+
+`package.json` `pnpm.overrides` pins or removes transitive packages for security
+advisories. Review each entry when its parent package is upgraded.
+
+| Override | Reason |
+| --- | --- |
+| `ws`, `tar` | Patched versions for earlier advisories (#27) |
+| `resend>@react-email/render: "-"` | Removes resend's optional React renderer. The app sends only `html`, and the renderer is the only path to `html-to-text` → `htmlparser2` → `domutils` < 4.1.0 (GHSA-qx47-vpjg-465w, GHSA-67qx-9g9r-35qr). Passing `react:` to `emails.send` requires removing this override and a patched renderer. |
+
+`tests/dependency-guard.test.ts` fails if a vulnerable `domutils` or the removed
+renderer chain returns to `pnpm-lock.yaml`.
