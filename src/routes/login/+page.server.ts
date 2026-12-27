@@ -1,6 +1,6 @@
 import { redirect } from '@sveltejs/kit';
 import { authKit } from '@workos/authkit-sveltekit';
-import { authConfigured, isAdmin } from '$lib/server/auth';
+import { WORKOS_API_ORIGIN, authConfigured, isAdmin } from '$lib/server/auth';
 import type { PageServerLoad, Actions } from './$types';
 export const load: PageServerLoad = ({ locals }) => {
 	if (isAdmin(locals.userId)) redirect(302, '/admin/');
@@ -9,6 +9,8 @@ export const load: PageServerLoad = ({ locals }) => {
 export const actions: Actions = {
 	default: async () => {
 		if (!authConfigured()) return { unavailable: true };
-		redirect(303, await authKit.getSignInUrl({ returnTo: '/admin/' }));
+		redirect(303, await authKit.getSignInUrl({ returnTo: '/admin/' }), {
+			external: [WORKOS_API_ORIGIN]
+		});
 	}
 };

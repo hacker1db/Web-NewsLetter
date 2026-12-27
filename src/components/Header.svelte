@@ -8,8 +8,8 @@
 	let mobileOpen = $state(false);
 
 	let navLinks = $derived([
-		{ href: '/' as const, label: 'Home' },
-		...(isAdmin ? [{ href: '/admin/' as const, label: 'Admin' }] : [])
+		{ path: '/', href: '/' as const, label: 'Home' },
+		...(isAdmin ? [{ path: '/admin/', href: 'admin/' as const, label: 'Admin' }] : [])
 	]);
 </script>
 
@@ -30,7 +30,7 @@
 			{#each navLinks as link (link.href)}
 				<a
 					href={resolve(link.href)}
-					style="color: {page.url.pathname === link.href
+					style="color: {page.url.pathname === link.path
 						? '#6FC1FF'
 						: '#d1d5db'}; text-decoration: none; transition: color 0.2s ease;"
 				>
@@ -79,7 +79,7 @@
 				<a
 					href={resolve(link.href)}
 					onclick={() => (mobileOpen = false)}
-					style="color: {page.url.pathname === link.href
+					style="color: {page.url.pathname === link.path
 						? '#6FC1FF'
 						: '#d1d5db'}; text-decoration: none; padding: 0.5rem 0; transition: color 0.2s ease;"
 				>

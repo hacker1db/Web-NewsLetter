@@ -76,7 +76,7 @@ test('actual routes reject missing confirmation and anonymous admin access', asy
 	request
 }) => {
 	const confirmation = await request.get('/api/confirm', { maxRedirects: 0 });
-	expect(confirmation.status()).toBe(302);
+	expect(confirmation.status()).toBe(303);
 	expect(confirmation.headers().location).toBe('/?error=invalid');
 	const admin = await request.get('/admin/', { maxRedirects: 0 });
 	expect(admin.status()).toBe(302);

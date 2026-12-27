@@ -1,6 +1,9 @@
 import { env } from '$env/dynamic/private';
 import { configureAuthKit, authKitHandle } from '@workos/authkit-sveltekit';
-import type { Handle } from '@sveltejs/kit';
+import type { Handle } from '@sveltejs/kit/hooks';
+
+/** The only external origin sign-in may redirect to. */
+export const WORKOS_API_ORIGIN = 'https://api.workos.com';
 
 export function isAdmin(userId: string | undefined): boolean {
 	return (
@@ -32,7 +35,8 @@ export function getAuthHandler(): Handle {
 			cookiePassword: env.WORKOS_COOKIE_PASSWORD!,
 			cookieMaxAge: 8 * 60 * 60
 		});
-		handler = authKitHandle();
+		// The SDK types its handle with an import that SvelteKit 3 moved to @sveltejs/kit/hooks.
+		handler = authKitHandle() as Handle;
 	}
 	return handler;
 }

@@ -105,6 +105,17 @@ describe('WorkOS integration boundaries (provider mocked)', () => {
 		expect(response.status).toBe(401);
 		expect(sdk.handle).not.toHaveBeenCalled();
 	});
+	it.each([undefined, '', 'too-short'])(
+		'fails closed when the cookie password is missing or short (%j)',
+		async (value) => {
+			if (value === undefined) delete env.WORKOS_COOKIE_PASSWORD;
+			else env.WORKOS_COOKIE_PASSWORD = value;
+			const e = event('/api/send/', 'stale');
+			const response = await handle({ event: e, resolve: async () => send(e as never) } as never);
+			expect(response.status).toBe(401);
+			expect(sdk.handle).not.toHaveBeenCalled();
+		}
+	);
 	it('starts hosted login with a fixed admin return path', async () => {
 		await expect(loginActions.default!(event('/login/') as never)).rejects.toMatchObject({
 			status: 303,

@@ -96,7 +96,8 @@ printf '%s\n' \
   'Enter keeps the existing value (or leaves a missing value unset).' \
   'DATABASE_URL: Enter keeps the Neon integration value.' \
   'SUBSCRIBER_TOKEN_SECRET: Enter keeps existing; GENERATE explicitly creates a new secret.' \
-  'Replacing that secret invalidates existing subscriber tokens. Use GENERATE only intentionally.' >&9
+  'Replacing that secret invalidates existing subscriber tokens. Use GENERATE only intentionally.' \
+  'WORKOS_COOKIE_PASSWORD: GENERATE creates a new admin-cookie encryption secret; replacing it only signs admins out.' >&9
 
 for name in "${names[@]}"; do
   while :; do
@@ -107,7 +108,7 @@ for name in "${names[@]}"; do
       fail 'Input interrupted. No values were uploaded.'
     fi
     printf '\n' >&9
-    if [[ "$name" == SUBSCRIBER_TOKEN_SECRET && "$setup_reply" == GENERATE ]]; then
+    if [[ ( "$name" == SUBSCRIBER_TOKEN_SECRET || "$name" == WORKOS_COOKIE_PASSWORD ) && "$setup_reply" == GENERATE ]]; then
       command -v openssl >/dev/null 2>&1 || fail 'openssl is required for explicit secret generation. No values were uploaded.'
       if ! setup_reply=$(openssl rand -hex 32 2>/dev/null); then
         fail 'Secret generation failed. No values were uploaded.'
@@ -119,7 +120,7 @@ for name in "${names[@]}"; do
       unset setup_reply
       break
     fi
-    printf '%s\n' 'Invalid shape; retry. URLs need PostgreSQL credentials and a database; keys need provider prefixes; IDs need comma-separated user_ IDs; subscriber secrets need 32+ non-whitespace characters.' >&9
+    printf '%s\n' 'Invalid shape; retry. URLs need PostgreSQL credentials and a database; keys need provider prefixes; IDs need comma-separated user_ IDs; secrets need 32+ non-whitespace characters.' >&9
   done
 done
 

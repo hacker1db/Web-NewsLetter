@@ -24,7 +24,7 @@
 				return;
 			}
 
-			await goto(resolve('/success/'));
+			await goto(resolve('success/'));
 		} catch {
 			error = 'Something went wrong. Please try again.';
 		} finally {
