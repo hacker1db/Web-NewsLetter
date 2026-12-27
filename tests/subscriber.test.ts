@@ -2,18 +2,32 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { env } from './env';
 
 type Subscriber = {
-	id: string; email: string; status: 'pending' | 'active' | 'unsubscribed'; confirmHash: string; unsubscribeHash: string;
-	lastSentAt: number | null; confirmExpiresAt: number;
+	id: string;
+	email: string;
+	status: 'pending' | 'active' | 'unsubscribed';
+	confirmHash: string;
+	unsubscribeHash: string;
+	lastSentAt: number | null;
+	confirmExpiresAt: number;
 };
 const subscribers = new Map<string, Subscriber>();
 const { sql } = vi.hoisted(() => ({ sql: vi.fn() }));
 vi.mock('@neondatabase/serverless', () => ({ neon: vi.fn(() => sql) }));
 const { send } = vi.hoisted(() => ({ send: vi.fn() }));
-vi.mock('resend', () => ({ Resend: class { emails = { send }; } }));
+vi.mock('resend', () => ({
+	Resend: class {
+		emails = { send };
+	}
+}));
 
 import {
-	CONFIRMATION_RESEND_COOLDOWN_SECONDS, CONFIRMATION_TOKEN_TTL_SECONDS, addSubscriber, confirmSubscriber,
-	finalizeSubscription, getConfirmedSubscribers, unsubscribeSubscriber
+	CONFIRMATION_RESEND_COOLDOWN_SECONDS,
+	CONFIRMATION_TOKEN_TTL_SECONDS,
+	addSubscriber,
+	confirmSubscriber,
+	finalizeSubscription,
+	getConfirmedSubscribers,
+	unsubscribeSubscriber
 } from '../src/lib/server/db';
 import { POST as subscribe } from '../src/routes/api/subscribe/+server';
 
@@ -28,7 +42,14 @@ beforeEach(() => {
 		const query = strings.join('?');
 		const now = Date.now();
 		if (query.includes('INSERT INTO subscribers')) {
-			const [id, email, confirmHash, unsubscribeHash, ttl, cooldown] = values as unknown as [string, string, string, string, number, number];
+			const [id, email, confirmHash, unsubscribeHash, ttl, cooldown] = values as unknown as [
+				string,
+				string,
+				string,
+				string,
+				number,
+				number
+			];
 			expect(ttl).toBe(CONFIRMATION_TOKEN_TTL_SECONDS);
 			expect(cooldown).toBe(CONFIRMATION_RESEND_COOLDOWN_SECONDS);
 			const existing = subscribers.get(email);
@@ -41,27 +62,53 @@ beforeEach(() => {
 				existing.lastSentAt = now;
 				return [{ id: existing.id, confirm_token_hash: existing.confirmHash }];
 			}
-			subscribers.set(email, { id, email, status: 'pending', confirmHash, unsubscribeHash, lastSentAt: now, confirmExpiresAt: now + ttl * 1000 });
+			subscribers.set(email, {
+				id,
+				email,
+				status: 'pending',
+				confirmHash,
+				unsubscribeHash,
+				lastSentAt: now,
+				confirmExpiresAt: now + ttl * 1000
+			});
 			return [{ id, confirm_token_hash: confirmHash }];
 		}
 		if (query.includes('SET last_sent_at = NULL')) {
 			const [id, previousHash] = values;
-			const record = [...subscribers.values()].find((item) => item.id === id && item.confirmHash === previousHash && item.status !== 'active');
+			const record = [...subscribers.values()].find(
+				(item) => item.id === id && item.confirmHash === previousHash && item.status !== 'active'
+			);
 			if (record) record.lastSentAt = null;
 			return [];
 		}
 		if (query.includes("SET status = 'pending'")) {
 			expect(query).toContain('AND confirm_token_hash =');
 			expect(query).toContain("AND status IN ('pending', 'unsubscribed')");
-			const [confirmHash, unsubscribeHash, ttl, id, previousHash] = values as unknown as [string, string, number, string, string];
-			const record = [...subscribers.values()].find((item) => item.id === id && item.confirmHash === previousHash && item.status !== 'active');
+			const [confirmHash, unsubscribeHash, ttl, id, previousHash] = values as unknown as [
+				string,
+				string,
+				number,
+				string,
+				string
+			];
+			const record = [...subscribers.values()].find(
+				(item) => item.id === id && item.confirmHash === previousHash && item.status !== 'active'
+			);
 			if (!record) return [];
-			Object.assign(record, { status: 'pending', confirmHash, unsubscribeHash, confirmExpiresAt: now + ttl * 1000 });
+			Object.assign(record, {
+				status: 'pending',
+				confirmHash,
+				unsubscribeHash,
+				confirmExpiresAt: now + ttl * 1000
+			});
 			return [{ id }];
 		}
 		if (query.includes("SET status = 'active'")) {
 			expect(query).toContain('confirm_expires_at > NOW()');
-			const record = [...subscribers.values()].find((item) => item.status === 'pending' && item.confirmHash === values[0] && item.confirmExpiresAt > now);
+			const record = [...subscribers.values()].find(
+				(item) =>
+					item.status === 'pending' && item.confirmHash === values[0] && item.confirmExpiresAt > now
+			);
 			if (!record) return [];
 			record.status = 'active';
 			return [{ id: record.id }];
@@ -73,9 +120,13 @@ beforeEach(() => {
 			return [{ id: record.id }];
 		}
 		if (query.includes('SELECT id, email')) {
-			return [...subscribers.values()].filter((item) => item.status === 'active').map(({ id, email }) => ({ id, email }));
+			return [...subscribers.values()]
+				.filter((item) => item.status === 'active')
+				.map(({ id, email }) => ({ id, email }));
 		}
-		return [{ count: String([...subscribers.values()].filter((item) => item.status === 'active').length) }];
+		return [
+			{ count: String([...subscribers.values()].filter((item) => item.status === 'active').length) }
+		];
 	});
 });
 
@@ -84,7 +135,13 @@ function pastCooldown(email: string) {
 }
 
 function subscribeEvent(body: BodyInit, contentType = 'application/json') {
-	return { request: new Request('https://newsletter.hacker1db.dev/api/subscribe/', { method: 'POST', headers: { 'content-type': contentType }, body }) };
+	return {
+		request: new Request('https://newsletter.hacker1db.dev/api/subscribe/', {
+			method: 'POST',
+			headers: { 'content-type': contentType },
+			body
+		})
+	};
 }
 
 function event(email: unknown = 'test@example.com') {
@@ -95,7 +152,9 @@ it('requires confirmation, suppresses unsubscribed records, and permits a fresh 
 	const first = await addSubscriber('test@example.com');
 	expect(first).not.toBeNull();
 	expect(await confirmSubscriber(first!.confirmationToken)).toBe(true);
-	expect(await getConfirmedSubscribers()).toEqual([{ email: 'test@example.com', unsubscribeToken: first!.unsubscribeToken }]);
+	expect(await getConfirmedSubscribers()).toEqual([
+		{ email: 'test@example.com', unsubscribeToken: first!.unsubscribeToken }
+	]);
 	expect(await unsubscribeSubscriber(first!.unsubscribeToken)).toBe(true);
 	expect(await unsubscribeSubscriber(first!.unsubscribeToken)).toBe(true);
 	expect(await getConfirmedSubscribers()).toEqual([]);
@@ -109,7 +168,9 @@ it('requires confirmation, suppresses unsubscribed records, and permits a fresh 
 });
 
 it('permits a new pending confirmation attempt after provider rejection', async () => {
-	send.mockResolvedValueOnce({ data: null, error: { message: 'Rejected' } }).mockResolvedValueOnce({ data: { id: 'email_test' }, error: null });
+	send
+		.mockResolvedValueOnce({ data: null, error: { message: 'Rejected' } })
+		.mockResolvedValueOnce({ data: { id: 'email_test' }, error: null });
 	const original = await addSubscriber('test@example.com');
 	pastCooldown('test@example.com');
 	const { lastSentAt, ...originalRecord } = subscribers.get('test@example.com')!;
@@ -174,7 +235,12 @@ it('returns the same response for new, pending, and active addresses', async () 
 });
 
 it.each([
-	[{ email: ['a@example.com'] }], [{ email: { toLowerCase: 1 } }], [{ email: 42 }], [{}], [null], [['a@example.com']]
+	[{ email: ['a@example.com'] }],
+	[{ email: { toLowerCase: 1 } }],
+	[{ email: 42 }],
+	[{}],
+	[null],
+	[['a@example.com']]
 ])('rejects a non-string email %j with 400', async (body) => {
 	const response = await subscribe(subscribeEvent(JSON.stringify(body)) as never);
 	expect(response.status).toBe(400);
@@ -185,7 +251,16 @@ it('rejects malformed JSON, file uploads, and over-long addresses with 400', asy
 	expect((await subscribe(subscribeEvent('{') as never)).status).toBe(400);
 	const form = new FormData();
 	form.set('email', new File(['x'], 'a.txt'));
-	expect((await subscribe({ request: new Request('https://newsletter.hacker1db.dev/api/subscribe/', { method: 'POST', body: form }) } as never)).status).toBe(400);
+	expect(
+		(
+			await subscribe({
+				request: new Request('https://newsletter.hacker1db.dev/api/subscribe/', {
+					method: 'POST',
+					body: form
+				})
+			} as never)
+		).status
+	).toBe(400);
 	expect((await subscribe(event(`${'a'.repeat(250)}@example.com`) as never)).status).toBe(400);
 });
 

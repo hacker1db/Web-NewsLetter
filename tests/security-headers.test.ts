@@ -1,17 +1,27 @@
-import { expect, it } from 'vitest';
-import { vi } from 'vitest';
-vi.mock('$lib/server/auth', () => ({ verifyAdminSession: vi.fn(async () => null) }));
+import { expect, it, vi } from 'vitest';
+const { authHandler } = vi.hoisted(() => ({ authHandler: vi.fn() }));
+vi.mock('$lib/server/auth', () => ({
+	authConfigured: () => true,
+	getAuthHandler: () => authHandler,
+	isAdmin: () => false
+}));
 import { handle } from '../src/hooks.server';
-import { CLERK_UI_VERSION, clerkFrontendApiHost, cspDirectives } from '../src/lib/csp.js';
+import { cspDirectives } from '../src/lib/csp.js';
 
-const key = `pk_live_${Buffer.from('clerk.newsletter.hacker1db.dev$').toString('base64')}`;
-
-function event() {
-	return { cookies: { get: vi.fn(), delete: vi.fn() }, locals: {} };
+function event(path = '/') {
+	return {
+		url: new URL(path, 'https://newsletter.hacker1db.dev'),
+		request: new Request('https://newsletter.hacker1db.dev/'),
+		cookies: { get: vi.fn(), delete: vi.fn() },
+		locals: {}
+	};
 }
 
 it('adds anti-framing, nosniff, and referrer headers to every response', async () => {
-	const response = await handle({ event: event(), resolve: async () => new Response('ok') } as never);
+	const response = await handle({
+		event: event(),
+		resolve: async () => new Response('ok')
+	} as never);
 	expect(response.headers.get('x-frame-options')).toBe('DENY');
 	expect(response.headers.get('x-content-type-options')).toBe('nosniff');
 	expect(response.headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin');
@@ -24,23 +34,29 @@ it('adds headers to responses with immutable headers', async () => {
 	expect(response.headers.get('x-frame-options')).toBe('DENY');
 });
 
-it('derives the Clerk Frontend API host from the publishable key', () => {
-	expect(clerkFrontendApiHost(key)).toBe('clerk.newsletter.hacker1db.dev');
-	expect(clerkFrontendApiHost(undefined)).toBeNull();
-	expect(clerkFrontendApiHost('pk_live_!!!')).toBeNull();
-	expect(clerkFrontendApiHost(`pk_live_${Buffer.from("evil.example/'; script-src *$").toString('base64')}`)).toBeNull();
+it('adds headers to responses from the WorkOS handler', async () => {
+	authHandler.mockResolvedValue(
+		new Response(null, { status: 302, headers: { location: '/login/' } })
+	);
+	const response = await handle({ event: event('/admin/'), resolve: vi.fn() } as never);
+	expect(authHandler).toHaveBeenCalled();
+	expect(response.status).toBe(302);
+	expect(response.headers.get('x-frame-options')).toBe('DENY');
+	expect(response.headers.get('cache-control')).toBe('private, no-store');
 });
 
-it('CSP blocks framing and limits scripts to self, Clerk, and Turnstile', () => {
-	const csp = cspDirectives(key);
+it('CSP blocks framing and limits scripts and connections to self', () => {
+	const csp = cspDirectives();
 	expect(csp['frame-ancestors']).toEqual(['none']);
 	expect(csp['object-src']).toEqual(['none']);
-	expect(csp['script-src']).toEqual(['self', 'https://clerk.newsletter.hacker1db.dev', 'https://challenges.cloudflare.com']);
-	expect(csp['script-src']).not.toContain('unsafe-inline');
-	expect(csp['connect-src']).toContain('https://clerk.newsletter.hacker1db.dev');
-	expect(cspDirectives(undefined)['script-src']).toEqual(['self', 'https://challenges.cloudflare.com']);
+	expect(csp['script-src']).toEqual(['self']);
+	expect(csp['connect-src']).toEqual(['self']);
 });
 
-it('pins an exact @clerk/ui version', () => {
-	expect(CLERK_UI_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
+it('CSP lets the sign-in and sign-out forms redirect only to WorkOS', () => {
+	expect(cspDirectives()['form-action']).toEqual([
+		'self',
+		'https://api.workos.com',
+		'https://*.authkit.app'
+	]);
 });

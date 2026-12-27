@@ -24,10 +24,12 @@ export const POST: RequestHandler = async ({ request }) => {
 	const raw = await readEmail(request);
 	if (typeof raw !== 'string') return json(INVALID, { status: 400 });
 	const email = raw.trim().toLowerCase();
-	if (email.length > MAX_EMAIL_LENGTH || !EMAIL_REGEX.test(email)) return json(INVALID, { status: 400 });
+	if (email.length > MAX_EMAIL_LENGTH || !EMAIL_REGEX.test(email))
+		return json(INVALID, { status: 400 });
 
 	try {
-		const { addSubscriber, finalizeSubscription, releaseSendReservation } = await import('$lib/server/db');
+		const { addSubscriber, finalizeSubscription, releaseSendReservation } =
+			await import('$lib/server/db');
 		const { sendWelcomeEmail } = await import('$lib/server/resend');
 
 		const tokens = await addSubscriber(email);
