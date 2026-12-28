@@ -42,6 +42,11 @@ The Content-Security-Policy (`src/lib/csp.js`) lets the sign-in and sign-out for
 
 Clerk cookies are no longer accepted. Existing admins must sign in again through WorkOS. Remove obsolete Clerk environment variables after rollout. Newsletter subscribers are not login accounts and require no migration. Validate sign-in, non-admin rejection, send and logout using a test WorkOS environment before production rollout.
 
+Every variable the server reads must also be declared in `src/env.ts`. SvelteKit 3
+leaves undeclared variables undefined at runtime, even when Vercel sets them.
+`pnpm test` compares the declarations with the code, and `pnpm test:runtime` (after
+`pnpm build`) runs the built Vercel function with synthetic values.
+
 ### Upload From Your Terminal
 
 Run `bash scripts/setup-vercel-env.sh` from this worktree. It prompts locally

@@ -15,6 +15,7 @@
 		"format": "prettier --write .",
 		"format:check": "prettier --check .",
 		"test:unit": "svelte-kit sync && vitest run --config vitest.config.ts",
+		"test:runtime": "node --test --test-force-exit --test-timeout=20000 \"tests/runtime/*.test.mjs\"",
 		"test:e2e": "playwright test",
 		"test:e2e:ui": "playwright test --ui",
 		"mcp:playwright": "node scripts/playwright-mcp.mjs",
