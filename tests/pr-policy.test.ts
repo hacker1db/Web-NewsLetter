@@ -194,6 +194,44 @@ it('passes a verified Dependabot action bump that changes only uses: lines', asy
 
 it.each([
 	[
+		'a lockfile line starting with +++ carrying a tarball',
+		() => {
+			state.files[1].patch = '+++    resolution: {tarball: https://evil.test/x.tgz}';
+		},
+		'pnpm-lock.yaml adds'
+	],
+	[
+		'a lockfile importer version that aliases another package',
+		() => {
+			state.files[1].patch = '+        version: evil@1.0.0';
+		},
+		'not a plain version'
+	],
+	[
+		'a lockfile YAML anchor or alias',
+		() => {
+			state.files[1].patch = '+    resolution: *evil';
+		},
+		'pnpm-lock.yaml adds'
+	],
+	[
+		'a workflow line starting with --- hiding a removal',
+		() => {
+			state.files = [
+				{
+					filename: '.github/workflows/ci.yml',
+					status: 'modified',
+					patch:
+						actionPatch(
+							`actions/github-script@${SHA_A} # v8`,
+							`actions/github-script@${SHA_B} # v9.0.0`
+						) + '\n---  run: rm'
+				}
+			];
+		},
+		'more than action uses: lines'
+	],
+	[
 		'an impostor commit SHA not matching the commented tag',
 		() => {
 			state.files = [

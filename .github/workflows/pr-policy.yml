@@ -72,8 +72,14 @@ jobs:
                 if (f.filename === 'pnpm-lock.yaml') {
                   // Lockfile resolutions must stay on the npm registry (no tarball, git or GitHub sources).
                   if (typeof f.patch !== 'string') return fail('pnpm-lock.yaml diff is too large to inspect');
-                  const addedLock = f.patch.split('\n').filter((l) => l.startsWith('+') && !l.startsWith('+++'));
+                  // API patches carry no file headers, so every '+' line (even '+++...') is real content.
+                  const addedLock = f.patch.split('\n').filter((l) => l.startsWith('+'));
                   for (const l of addedLock) {
+                    // Allowlist pnpm's emitted shapes: no escapes, YAML anchors, aliases or tags, and an
+                    // added version is a plain version (optional peer suffix), never another package (alias).
+                    if (/\\|(?:^|[\s{[,])[&*!][\w!]/.test(l.slice(1))) return fail('pnpm-lock.yaml adds YAML escapes, anchors, aliases or tags');
+                    const ver = l.match(/^\+\s*version:\s*(.+?)\s*$/);
+                    if (ver && !/^'?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\(.+\))*'?$/.test(ver[1])) return fail(`pnpm-lock.yaml adds version ${ver[1]}, not a plain version`);
                     if (/resolution:/.test(l) && !/^\+\s*resolution: \{integrity: [A-Za-z0-9+/=-]+\}$/.test(l)) return fail('pnpm-lock.yaml adds a resolution other than a registry integrity hash');
                     if (/\b(?:tarball|git|repo|commit|directory|type)\s*:/.test(l) || /(?:git\+|github:|file:|link:)/.test(l)) return fail('pnpm-lock.yaml adds a non-registry source');
                     for (const m of l.matchAll(/[a-z][a-z0-9+.-]*:\/\/[^\s'",}]+/gi)) {
@@ -86,7 +92,7 @@ jobs:
                 }
                 if (!/^\.github\/workflows\/[^/]+\.ya?ml$/.test(f.filename) || typeof f.patch !== 'string') return fail(`${f.filename} is outside the files Dependabot may change`);
                 // Each removed uses: line pairs with one added line for the same action, pinned to a full SHA.
-                const changed = f.patch.split('\n').filter((l) => /^[+-]/.test(l) && !/^(\+\+\+|---)/.test(l));
+                const changed = f.patch.split('\n').filter((l) => /^[+-]/.test(l));
                 const removed = changed.filter((l) => l.startsWith('-')).map((l) => l.match(usesRe));
                 const added = changed.filter((l) => l.startsWith('+')).map((l) => l.match(usesRe));
                 if (!changed.length || removed.length !== added.length || [...removed, ...added].some((m) => !m)) return fail(`${f.filename} changes more than action uses: lines`);
