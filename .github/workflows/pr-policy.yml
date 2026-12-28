@@ -20,6 +20,36 @@ jobs:
           script: |
             const { owner, repo } = context.repo;
             const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: context.issue.number });
+            // Dependabot exemption (#24). Dependabot cannot write the human evidence below, so a PR
+            // passes this metadata check only when every fact is verified from the API: the real
+            // dependabot[bot] account (fixed id), a same-repository dependabot/ branch, every commit
+            // authored by that account with a valid GitHub signature, and only manifest, lockfile or
+            // workflow `uses:` line changes. Anything else, including a human pushing to the branch,
+            // fails. Security checks (CI, SBOM/vulnerability gate, CodeQL) are separate workflows and
+            // still apply; this never skips them.
+            const DEPENDABOT_ID = 49699333;
+            const author = pr.user || {};
+            if (author.login === 'dependabot[bot]' || author.id === DEPENDABOT_ID) {
+              const fail = (why) => core.setFailed(`Dependabot exemption refused: ${why}.`);
+              if (author.login !== 'dependabot[bot]' || author.id !== DEPENDABOT_ID || author.type !== 'Bot') return fail('author is not the dependabot[bot] app account');
+              if (pr.head?.repo?.full_name !== `${owner}/${repo}` || !String(pr.head?.ref).startsWith('dependabot/')) return fail('head is not a same-repository dependabot/ branch');
+              const commits = await github.paginate(github.rest.pulls.listCommits, { owner, repo, pull_number: pr.number, per_page: 100 });
+              if (!commits.length) return fail('no commits');
+              for (const c of commits) {
+                if (c.author?.id !== DEPENDABOT_ID || c.commit?.verification?.verified !== true) return fail(`commit ${c.sha.slice(0, 7)} is not a verified dependabot[bot] commit`);
+              }
+              const files = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number: pr.number, per_page: 100 });
+              const manifests = new Set(['package.json', 'pnpm-lock.yaml']);
+              const usesLine = /^[+-]\s*(?:-\s+)?uses:\s*[\w.\/-]+@[\w.-]+(?:\s+#.*)?$/;
+              for (const f of files) {
+                if (manifests.has(f.filename)) continue;
+                if (!/^\.github\/workflows\/[^/]+\.ya?ml$/.test(f.filename) || f.status !== 'modified' || typeof f.patch !== 'string') return fail(`${f.filename} is outside the files Dependabot may change`);
+                const changed = f.patch.split('\n').filter((l) => /^[+-]/.test(l) && !/^(\+\+\+|---)/.test(l));
+                if (!changed.length || !changed.every((l) => usesLine.test(l))) return fail(`${f.filename} changes more than action uses: lines`);
+              }
+              core.summary.addHeading('PR policy: verified Dependabot update').addRaw(`Head ${pr.head.sha}; ${commits.length} verified dependabot[bot] commit(s); files: ${files.map((f) => f.filename).join(', ')}. Tracking: #24. Security checks still required.`).write();
+              return;
+            }
             const body = pr.body || '';
             const parent = body.match(/Parent feature:\s*#(\d+)/i)?.[1];
             const children = [...body.matchAll(/\b(?:Closes|Fixes|Resolves|Refs)\s+#(\d+)/gi)].map(match => Number(match[1]));
