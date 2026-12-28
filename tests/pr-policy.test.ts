@@ -68,6 +68,13 @@ const basePackage = {
 };
 const SHA_A = 'ed597411d8f924073f98dfc5c65a23a2325f34cd';
 const SHA_B = '3a2844b7e9c422d3c10d287c895573f7108da1b3';
+// Upstream tags: v9.0.0 is lightweight; v7 is annotated (tag object dereferences to SHA_B).
+const TAG_OBJECT = 'c'.repeat(40);
+const TAGS: Record<string, { type: string; sha: string }> = {
+	'actions/github-script@v9.0.0': { type: 'commit', sha: SHA_B },
+	'actions/checkout@v7': { type: 'tag', sha: TAG_OBJECT }
+};
+const ANNOTATED: Record<string, string> = { [TAG_OBJECT]: SHA_B };
 const actionPatch = (from: string, to: string) =>
 	`@@ -1 +1 @@
 -      - uses: ${from}
@@ -128,6 +135,16 @@ async function run() {
 				}),
 				getComment: async () => ({ data: {} })
 			},
+			git: {
+				getRef: async ({ owner, repo, ref }: { owner: string; repo: string; ref: string }) => {
+					const object = TAGS[`${owner}/${repo}@${ref.replace('tags/', '')}`];
+					if (!object) throw new Error('Not Found');
+					return { data: { object } };
+				},
+				getTag: async ({ tag_sha }: { tag_sha: string }) => ({
+					data: { object: { type: 'commit', sha: ANNOTATED[tag_sha] } }
+				})
+			},
 			repos: {
 				getContent: async ({ ref }: { ref: string }) => ({
 					data: { content: Buffer.from(JSON.stringify(state.packageJson[ref])).toString('base64') }
@@ -152,6 +169,17 @@ it('passes a verified Dependabot lockfile update without human evidence', async 
 	expect(await run()).toBeNull();
 });
 
+it('passes an annotated tag pin that dereferences to the pinned commit', async () => {
+	state.files = [
+		{
+			filename: '.github/workflows/ci.yml',
+			status: 'modified',
+			patch: actionPatch(`actions/checkout@${SHA_A} # v6`, `actions/checkout@${SHA_B} # v7`)
+		}
+	];
+	expect(await run()).toBeNull();
+});
+
 it('passes a verified Dependabot action bump that changes only uses: lines', async () => {
 	state.files = [
 		{
@@ -165,6 +193,84 @@ it('passes a verified Dependabot action bump that changes only uses: lines', asy
 });
 
 it.each([
+	[
+		'an impostor commit SHA not matching the commented tag',
+		() => {
+			state.files = [
+				{
+					filename: '.github/workflows/ci.yml',
+					status: 'modified',
+					patch: actionPatch(
+						`actions/github-script@${SHA_A} # v8`,
+						`actions/github-script@${'d'.repeat(40)} # v9.0.0`
+					)
+				}
+			];
+		},
+		'but v9.0.0 is'
+	],
+	[
+		'a pin with no version comment',
+		() => {
+			state.files = [
+				{
+					filename: '.github/workflows/ci.yml',
+					status: 'modified',
+					patch: actionPatch(
+						`actions/github-script@${SHA_A} # v8`,
+						`actions/github-script@${SHA_B}`
+					)
+				}
+			];
+		},
+		'has no version comment'
+	],
+	[
+		'a tag that does not exist upstream',
+		() => {
+			state.files = [
+				{
+					filename: '.github/workflows/ci.yml',
+					status: 'modified',
+					patch: actionPatch(
+						`actions/github-script@${SHA_A} # v8`,
+						`actions/github-script@${SHA_B} # v99`
+					)
+				}
+			];
+		},
+		'tag v99 not found'
+	],
+	[
+		'an npm: alias specifier',
+		() => {
+			state.packageJson[HEAD] = { ...basePackage, dependencies: { resend: 'npm:evil@1.0.0' } };
+		},
+		'not a plain semver range'
+	],
+	[
+		'a git specifier',
+		() => {
+			state.packageJson[HEAD] = { ...basePackage, dependencies: { resend: 'github:evil/resend' } };
+		},
+		'not a plain semver range'
+	],
+	[
+		'a lookalike registry host',
+		() => {
+			state.files[1].patch =
+				'+    resolution: {integrity: sha512-x}\n+  url: https://registry.npmjs.org.evil.test/x.tgz';
+		},
+		'non-registry source'
+	],
+	[
+		'a resolution with extra keys',
+		() => {
+			state.files[1].patch =
+				'+    resolution: {integrity: sha512-x, tarball: https://registry.npmjs.org/x.tgz}';
+		},
+		'other than a registry integrity hash'
+	],
 	[
 		'a self-signed commit authored as the bot email (human committer)',
 		() => {
@@ -203,7 +309,7 @@ it.each([
 		() => {
 			state.files[1].patch = '+    resolution: {tarball: https://evil.test/x.tgz}';
 		},
-		'non-registry source'
+		'pnpm-lock.yaml adds'
 	],
 	[
 		'a lockfile diff too large to inspect',

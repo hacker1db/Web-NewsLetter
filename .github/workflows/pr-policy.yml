@@ -49,7 +49,7 @@ jobs:
                 return JSON.parse(Buffer.from(data.content, 'base64').toString('utf8'));
               };
               const DEP_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
-              const usesRe = /^[+-]\s*(?:-\s+)?uses:\s*([\w.-]+\/[\w.\/-]+)@([\w.-]+)(?:\s+#.*)?$/;
+              const usesRe = /^[+-]\s*(?:-\s+)?uses:\s*([\w.-]+\/[\w.\/-]+)@([\w.-]+)(?:\s+#\s*(\S+).*)?$/;
               for (const f of files) {
                 if (f.status !== 'modified') return fail(`${f.filename} is ${f.status}; only modified files are allowed`);
                 if (f.filename === 'package.json') {
@@ -59,7 +59,11 @@ jobs:
                     const keysA = Object.keys(before[field] || {}).sort().join('\n');
                     const keysB = Object.keys(after[field] || {}).sort().join('\n');
                     if (keysA !== keysB) return fail(`package.json ${field} adds or removes packages`);
-                    for (const k of Object.keys(after[field] || {})) if (typeof after[field][k] !== 'string') return fail(`package.json ${field}.${k} is not a version string`);
+                    const semver = /^[~^]?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+                    for (const k of Object.keys(after[field] || {})) {
+                      const v = after[field][k];
+                      if (v !== (before[field] || {})[k] && (typeof v !== 'string' || !semver.test(v))) return fail(`package.json ${field}.${k} is not a plain semver range`);
+                    }
                   }
                   const strip = (o) => JSON.stringify({ ...o, ...Object.fromEntries(DEP_FIELDS.map((k) => [k, Object.keys(o[k] || {})])) });
                   if (strip(before) !== strip(after)) return fail('package.json changes fields other than dependency versions');
@@ -68,7 +72,16 @@ jobs:
                 if (f.filename === 'pnpm-lock.yaml') {
                   // Lockfile resolutions must stay on the npm registry (no tarball, git or GitHub sources).
                   if (typeof f.patch !== 'string') return fail('pnpm-lock.yaml diff is too large to inspect');
-                  if (f.patch.split('\n').some((l) => l.startsWith('+') && /tarball:|git\+|codeload\.github|github\.com|https?:\/\/(?!registry\.npmjs\.org)/.test(l))) return fail('pnpm-lock.yaml adds a non-registry source');
+                  const addedLock = f.patch.split('\n').filter((l) => l.startsWith('+') && !l.startsWith('+++'));
+                  for (const l of addedLock) {
+                    if (/resolution:/.test(l) && !/^\+\s*resolution: \{integrity: [A-Za-z0-9+/=-]+\}$/.test(l)) return fail('pnpm-lock.yaml adds a resolution other than a registry integrity hash');
+                    if (/\b(?:tarball|git|repo|commit|directory|type)\s*:/.test(l) || /(?:git\+|github:|file:|link:)/.test(l)) return fail('pnpm-lock.yaml adds a non-registry source');
+                    for (const m of l.matchAll(/[a-z][a-z0-9+.-]*:\/\/[^\s'",}]+/gi)) {
+                      let u;
+                      try { u = new URL(m[0]); } catch { return fail('pnpm-lock.yaml adds an unparseable URL'); }
+                      if (u.origin !== 'https://registry.npmjs.org' || u.username || u.password) return fail('pnpm-lock.yaml adds a non-registry source');
+                    }
+                  }
                   continue;
                 }
                 if (!/^\.github\/workflows\/[^/]+\.ya?ml$/.test(f.filename) || typeof f.patch !== 'string') return fail(`${f.filename} is outside the files Dependabot may change`);
@@ -80,6 +93,20 @@ jobs:
                 for (let i = 0; i < added.length; i++) {
                   if (added[i][1] !== removed[i][1]) return fail(`${f.filename} replaces ${removed[i][1]} with ${added[i][1]}`);
                   if (!/^[0-9a-f]{40}$/.test(added[i][2])) return fail(`${f.filename} pins ${added[i][1]} to ${added[i][2]}, not a full commit SHA`);
+                  // Impostor-commit guard: a fork's commit is reachable under the parent's name, so the
+                  // SHA must be what the version tag in the trailing comment resolves to upstream.
+                  const [aOwner, aRepo] = added[i][1].split('/');
+                  const tag = added[i][3];
+                  if (!tag) return fail(`${f.filename} pin for ${added[i][1]} has no version comment`);
+                  let target;
+                  try {
+                    const { data: ref } = await github.rest.git.getRef({ owner: aOwner, repo: aRepo, ref: `tags/${tag}` });
+                    target = ref.object;
+                    if (target.type === 'tag') target = (await github.rest.git.getTag({ owner: aOwner, repo: aRepo, tag_sha: target.sha })).data.object;
+                  } catch {
+                    return fail(`${f.filename} tag ${tag} not found in ${aOwner}/${aRepo}`);
+                  }
+                  if (target.sha !== added[i][2]) return fail(`${f.filename} pins ${added[i][1]} to ${added[i][2]}, but ${tag} is ${target.sha}`);
                 }
               }
               core.summary.addHeading('PR policy: verified Dependabot update').addRaw(`Head ${pr.head.sha}; ${commits.length} verified dependabot[bot] commit(s); files: ${files.map((f) => f.filename).join(', ')}. Tracking: #24. Security checks still required.`).write();
