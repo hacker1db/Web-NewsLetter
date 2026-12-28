@@ -35,17 +35,52 @@ jobs:
               if (pr.head?.repo?.full_name !== `${owner}/${repo}` || !String(pr.head?.ref).startsWith('dependabot/')) return fail('head is not a same-repository dependabot/ branch');
               const commits = await github.paginate(github.rest.pulls.listCommits, { owner, repo, pull_number: pr.number, per_page: 100 });
               if (!commits.length) return fail('no commits');
+              // A verified signature alone is not enough: anyone can author a commit as the bot's email
+              // and sign it with their own key. Dependabot commits are created and signed by GitHub
+              // (committer web-flow, fixed id).
+              const WEB_FLOW_ID = 19864447;
               for (const c of commits) {
-                if (c.author?.id !== DEPENDABOT_ID || c.commit?.verification?.verified !== true) return fail(`commit ${c.sha.slice(0, 7)} is not a verified dependabot[bot] commit`);
+                const v = c.commit?.verification || {};
+                if (c.author?.id !== DEPENDABOT_ID || c.committer?.login !== 'web-flow' || c.committer?.id !== WEB_FLOW_ID || v.verified !== true || v.reason !== 'valid') return fail(`commit ${c.sha.slice(0, 7)} is not a GitHub-signed dependabot[bot] commit`);
               }
               const files = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number: pr.number, per_page: 100 });
-              const manifests = new Set(['package.json', 'pnpm-lock.yaml']);
-              const usesLine = /^[+-]\s*(?:-\s+)?uses:\s*[\w.\/-]+@[\w.-]+(?:\s+#.*)?$/;
+              const readJson = async (ref) => {
+                const { data } = await github.rest.repos.getContent({ owner, repo, path: 'package.json', ref });
+                return JSON.parse(Buffer.from(data.content, 'base64').toString('utf8'));
+              };
+              const DEP_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
+              const usesRe = /^[+-]\s*(?:-\s+)?uses:\s*([\w.-]+\/[\w.\/-]+)@([\w.-]+)(?:\s+#.*)?$/;
               for (const f of files) {
-                if (manifests.has(f.filename)) continue;
-                if (!/^\.github\/workflows\/[^/]+\.ya?ml$/.test(f.filename) || f.status !== 'modified' || typeof f.patch !== 'string') return fail(`${f.filename} is outside the files Dependabot may change`);
+                if (f.status !== 'modified') return fail(`${f.filename} is ${f.status}; only modified files are allowed`);
+                if (f.filename === 'package.json') {
+                  // Only version values of dependencies that already exist may change.
+                  const [before, after] = [await readJson(pr.base.sha), await readJson(pr.head.sha)];
+                  for (const field of DEP_FIELDS) {
+                    const keysA = Object.keys(before[field] || {}).sort().join('\n');
+                    const keysB = Object.keys(after[field] || {}).sort().join('\n');
+                    if (keysA !== keysB) return fail(`package.json ${field} adds or removes packages`);
+                    for (const k of Object.keys(after[field] || {})) if (typeof after[field][k] !== 'string') return fail(`package.json ${field}.${k} is not a version string`);
+                  }
+                  const strip = (o) => JSON.stringify({ ...o, ...Object.fromEntries(DEP_FIELDS.map((k) => [k, Object.keys(o[k] || {})])) });
+                  if (strip(before) !== strip(after)) return fail('package.json changes fields other than dependency versions');
+                  continue;
+                }
+                if (f.filename === 'pnpm-lock.yaml') {
+                  // Lockfile resolutions must stay on the npm registry (no tarball, git or GitHub sources).
+                  if (typeof f.patch !== 'string') return fail('pnpm-lock.yaml diff is too large to inspect');
+                  if (f.patch.split('\n').some((l) => l.startsWith('+') && /tarball:|git\+|codeload\.github|github\.com|https?:\/\/(?!registry\.npmjs\.org)/.test(l))) return fail('pnpm-lock.yaml adds a non-registry source');
+                  continue;
+                }
+                if (!/^\.github\/workflows\/[^/]+\.ya?ml$/.test(f.filename) || typeof f.patch !== 'string') return fail(`${f.filename} is outside the files Dependabot may change`);
+                // Each removed uses: line pairs with one added line for the same action, pinned to a full SHA.
                 const changed = f.patch.split('\n').filter((l) => /^[+-]/.test(l) && !/^(\+\+\+|---)/.test(l));
-                if (!changed.length || !changed.every((l) => usesLine.test(l))) return fail(`${f.filename} changes more than action uses: lines`);
+                const removed = changed.filter((l) => l.startsWith('-')).map((l) => l.match(usesRe));
+                const added = changed.filter((l) => l.startsWith('+')).map((l) => l.match(usesRe));
+                if (!changed.length || removed.length !== added.length || [...removed, ...added].some((m) => !m)) return fail(`${f.filename} changes more than action uses: lines`);
+                for (let i = 0; i < added.length; i++) {
+                  if (added[i][1] !== removed[i][1]) return fail(`${f.filename} replaces ${removed[i][1]} with ${added[i][1]}`);
+                  if (!/^[0-9a-f]{40}$/.test(added[i][2])) return fail(`${f.filename} pins ${added[i][1]} to ${added[i][2]}, not a full commit SHA`);
+                }
               }
               core.summary.addHeading('PR policy: verified Dependabot update').addRaw(`Head ${pr.head.sha}; ${commits.length} verified dependabot[bot] commit(s); files: ${files.map((f) => f.filename).join(', ')}. Tracking: #24. Security checks still required.`).write();
               return;
