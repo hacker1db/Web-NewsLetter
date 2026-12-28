@@ -10,16 +10,17 @@ const env = {
 	SUBSCRIBER_TOKEN_SECRET: 'fixture-subscriber-token-secret-0123456789',
 	RESEND_API_KEY: 're_fixture_resend_key',
 	ADMIN_USER_IDS: 'user_fixtureadmin',
-	CLERK_SECRET_KEY: 'sk_test_fixture_clerk_secret',
-	CLERK_JWT_KEY: keys.publicKey.export({ type: 'spki', format: 'pem' }).toString(),
-	CLERK_AUTHORIZED_PARTIES: 'https://party.example.com',
-	ADMIN_SESSION_SECRET: 'fixture-admin-session-secret-0123456789',
+	WORKOS_API_KEY: 'sk_test_fixture_workos_key',
+	WORKOS_CLIENT_ID: 'client_fixture',
+	WORKOS_COOKIE_PASSWORD: 'fixture-cookie-password-0123456789-abcdef',
+	WORKOS_REDIRECT_URI: `${origin}/auth/callback`,
 	PUBLIC_SITE_URL: 'https://site.example.com'
 };
 
 const text = 25;
 function databaseRows(query) {
-	if (query.includes('INSERT INTO subscribers')) return { id: 'sub_fixture', confirm_token_hash: 'hash' };
+	if (query.includes('INSERT INTO subscribers'))
+		return { id: 'sub_fixture', confirm_token_hash: 'hash' };
 	if (query.includes('COUNT(')) return { count: '4242' };
 	return { id: 'sub_fixture' };
 }
@@ -36,32 +37,52 @@ function respond({ url, body }) {
 		});
 	}
 	if (url.hostname === 'api.resend.com') return Response.json({ id: 'email_fixture' });
-	if (url.hostname === 'api.clerk.com') {
+	if (url.hostname === 'api.workos.com' && url.pathname === '/user_management/authenticate') {
 		return Response.json({
-			object: 'session',
-			id: 'sess_fixture',
-			user_id: 'user_fixtureadmin',
-			status: 'active',
-			expire_at: Date.now() + 3_600_000
+			access_token: accessToken(),
+			refresh_token: 'fixture_refresh_token',
+			user: { object: 'user', id: userId, email: 'admin@example.com' }
 		});
+	}
+	if (url.hostname === 'api.workos.com' && url.pathname === `/sso/jwks/${env.WORKOS_CLIENT_ID}`) {
+		const jwk = keys.publicKey.export({ format: 'jwk' });
+		return Response.json({ keys: [{ ...jwk, kid: 'fixture', alg: 'RS256', use: 'sig' }] });
 	}
 	throw new Error(`Unexpected outbound request to ${url.hostname}`);
 }
 
 const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
-function clerkToken(claims = {}) {
+let userId = env.ADMIN_USER_IDS;
+function accessToken() {
 	const now = Math.floor(Date.now() / 1000);
 	const input = `${encode({ alg: 'RS256', typ: 'JWT', kid: 'fixture' })}.${encode({
-		sub: 'user_fixtureadmin',
-		sid: 'sess_fixture',
-		iss: 'https://fixture.clerk.accounts.dev',
-		azp: env.CLERK_AUTHORIZED_PARTIES,
+		sub: userId,
+		sid: 'session_fixture',
+		iss: `https://api.workos.com/user_management/${env.WORKOS_CLIENT_ID}`,
 		iat: now - 1,
-		nbf: now - 1,
-		exp: now + 60,
-		...claims
+		exp: now + 300
 	})}`;
 	return `${input}.${sign('RSA-SHA256', Buffer.from(input), keys.privateKey).toString('base64url')}`;
+}
+
+const cookiesOf = (response) =>
+	response.headers
+		.getSetCookie()
+		.map((cookie) => cookie.split(';')[0])
+		.join('; ');
+
+/** Completes hosted sign-in against the stubbed provider and returns the session cookie. */
+async function signIn(id) {
+	userId = id;
+	const start = await app.send('/auth/sign-in');
+	assert.equal(start.status, 302);
+	const authorize = new URL(start.headers.get('location'));
+	const state = encodeURIComponent(authorize.searchParams.get('state'));
+	const callback = await app.send(`/auth/callback?code=fixture_code&state=${state}`, {
+		headers: { cookie: cookiesOf(start) }
+	});
+	assert.equal(callback.headers.get('location'), '/admin/');
+	return { authorize, cookie: cookiesOf(callback) };
 }
 
 let app;
@@ -93,32 +114,30 @@ test('subscribe uses the configured database, token secret, email key, and site 
 	assert.equal(signature, signed(env.SUBSCRIBER_TOKEN_SECRET));
 });
 
-test('admin login uses the configured Clerk keys, authorized party, allowlist, and session secret', async () => {
-	const login = await app.send('/api/auth', postJson({ token: clerkToken() }));
-	assert.equal(login.status, 200);
-	const cookie = login.headers.getSetCookie()[0].split(';')[0];
-	const [payload, signature] = cookie.slice('admin_session='.length).split('.');
-	assert.equal(
-		signature,
-		createHmac('sha256', env.ADMIN_SESSION_SECRET).update(`newsletter-admin-session-v1:${payload}`).digest('base64url')
+test('admin sign-in uses the configured WorkOS client, key, redirect, cookie password, and allowlist', async () => {
+	const { authorize, cookie } = await signIn(env.ADMIN_USER_IDS);
+	assert.equal(authorize.origin, 'https://api.workos.com');
+	assert.equal(authorize.searchParams.get('client_id'), env.WORKOS_CLIENT_ID);
+	assert.equal(authorize.searchParams.get('redirect_uri'), env.WORKOS_REDIRECT_URI);
+	const exchange = callsTo('api.workos.com').find(({ url }) =>
+		url.pathname.endsWith('/authenticate')
 	);
-	const [session] = callsTo('api.clerk.com');
-	assert.equal(session.headers.get('authorization'), `Bearer ${env.CLERK_SECRET_KEY}`);
+	assert.ok(
+		`${exchange.headers.get('authorization')} ${exchange.body}`.includes(env.WORKOS_API_KEY)
+	);
 
 	const admin = await app.send('/admin/', { headers: { cookie } });
 	assert.equal(admin.status, 200);
 	assert.match(await admin.text(), /4242/);
 });
 
-test('admin login still rejects other users, parties, and anonymous requests', async () => {
-	for (const claims of [{ sub: 'user_other' }, { azp: origin }]) {
-		const response = await app.send('/api/auth', postJson({ token: clerkToken(claims) }));
-		assert.equal(response.status, 401);
+test('admin rejects signed-in users outside the allowlist and anonymous requests', async () => {
+	const { cookie } = await signIn('user_other');
+	for (const headers of [{ cookie }, {}]) {
+		const admin = await app.send('/admin/', { headers });
+		assert.equal(admin.status, 302);
+		assert.equal(admin.headers.get('location'), '/login/');
 	}
-	const admin = await app.send('/admin/');
-	assert.equal(admin.status, 302);
-	assert.equal(admin.headers.get('location'), '/login/');
-	assert.equal(app.requests.length, 0);
 });
 
 test('pages never contain private values', async () => {

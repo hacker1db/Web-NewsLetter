@@ -14,7 +14,7 @@ export const actions: Actions = {
 		const token = (await request.formData()).get('token');
 		if (typeof token !== 'string' || !token) throw redirect(303, '/?error=invalid');
 
-		let confirmed = false;
+		let confirmed: boolean;
 		try {
 			const { confirmSubscriber } = await import('$lib/server/db');
 			confirmed = await confirmSubscriber(token);

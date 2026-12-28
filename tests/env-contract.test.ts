@@ -11,14 +11,17 @@ function readsOf(kind: 'private' | 'public'): string[] {
 	for (const file of readdirSync(src, { recursive: true, encoding: 'utf8' })) {
 		if (!/\.(ts|js|svelte)$/.test(file)) continue;
 		const code = readFileSync(join(src, file), 'utf8');
-		const binding = code.match(new RegExp(`import \\{ env(?: as (\\w+))? \\} from '\\$env/dynamic/${kind}'`));
+		const binding = code.match(
+			new RegExp(`import \\{ env(?: as (\\w+))? \\} from '\\$env/dynamic/${kind}'`)
+		);
 		if (!binding) {
 			// An import style this scan cannot follow must not slip past the contract.
 			expect(code, file).not.toMatch(new RegExp(`from ['"]\\$env/dynamic/${kind}['"]`));
 			continue;
 		}
 		const local = binding[1] ?? 'env';
-		for (const [, name] of code.matchAll(new RegExp(`(?<![\\w.])${local}\\.(\\w+)`, 'g'))) names.add(name);
+		for (const [, name] of code.matchAll(new RegExp(`(?<![\\w.])${local}\\.(\\w+)`, 'g')))
+			names.add(name);
 	}
 	return [...names].sort();
 }

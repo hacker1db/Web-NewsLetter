@@ -8,13 +8,18 @@ const functionDir = new URL('../../.vercel/output/functions/![-]/catchall.func/'
 /** Loads the built function with exactly `env` set for the app, and `respond` as the network. */
 export async function loadFunction(env, respond) {
 	for (const name of Object.keys(process.env)) {
-		if (/^(DATABASE_|SUBSCRIBER_|RESEND_|ADMIN_|CLERK_|PUBLIC_|VITE_)/.test(name)) delete process.env[name];
+		if (/^(DATABASE_|SUBSCRIBER_|RESEND_|ADMIN_|WORKOS_|PUBLIC_)/.test(name))
+			delete process.env[name];
 	}
 	Object.assign(process.env, env);
 	const requests = [];
 	globalThis.fetch = async (input, init) => {
 		const request = new Request(input, init);
-		const call = { url: new URL(request.url), headers: request.headers, body: await request.text() };
+		const call = {
+			url: new URL(request.url),
+			headers: request.headers,
+			body: await request.text()
+		};
 		requests.push(call);
 		return respond(call);
 	};

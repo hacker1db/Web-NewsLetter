@@ -9,7 +9,9 @@
 
 <section style="text-align: center; padding: 4rem 1rem;">
 	<div style="max-width: 480px; margin: 0 auto;">
-		<div style="font-family: Monaco, Menlo, 'Courier New', monospace; font-size: 1.25rem; color: #6FC1FF; margin-bottom: 1.5rem;">
+		<div
+			style="font-family: Monaco, Menlo, 'Courier New', monospace; font-size: 1.25rem; color: #6FC1FF; margin-bottom: 1.5rem;"
+		>
 			confirm subscription
 		</div>
 		<p style="color: #d1d5db; font-size: 1.125rem; line-height: 1.6; margin-bottom: 2rem;">

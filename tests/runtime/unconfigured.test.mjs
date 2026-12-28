@@ -15,8 +15,11 @@ test('starts and serves public pages without configuration', async () => {
 });
 
 test('subscribe and admin fail closed without configuration', async () => {
-	assert.equal((await app.send('/api/subscribe', postJson({ email: 'reader@example.com' }))).status, 500);
-	assert.equal((await app.send('/api/auth', postJson({ token: 'fixture' }))).status, 401);
+	assert.equal(
+		(await app.send('/api/subscribe', postJson({ email: 'reader@example.com' }))).status,
+		500
+	);
+	assert.equal((await app.send('/auth/sign-in')).status, 503);
 	assert.equal((await app.send('/admin/')).status, 302);
 	assert.equal(app.requests.length, 0);
 });
